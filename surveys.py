@@ -9,13 +9,15 @@ surveys.py
     - どんな名前のアカウントを対象にするか(名前の判定パターン)
     - 探索の起点(検索に使う文字列、最初に調べるアカウント)
     - 収集結果を記録するCSV
+    - ネットワークグラフの出力先フォルダ
 
-調査セットを分けておくと、対象を変えても、記録(CSV)が別々になり、
+調査セットを分けておくと、対象を変えても、記録(CSV)やグラフが別々になり、
 他の調査のデータと混ざりません。
 
 ■ もっと簡単な方法: --prefix
     英字部分を指定するだけなら、この設定ファイルへの記載は不要です。
         python main.py --prefix StephanieL
+        python network_main.py --prefix StephanieL
     (パターン・検索の文字列・記録先は、英字から自動で決まります。詳しくは README.md を参照)
     --prefix では足りない場合(複雑なパターン、複数の検索文字列など)に、下の調査セットを定義します。
 
@@ -24,6 +26,8 @@ surveys.py
     python main.py --survey johnsmith
     python run_with_watchdog.py --survey johnsmith      # フリーズ時の自動再起動つき
 
+    # ネットワークグラフの作成(その調査セットのCSVから、別フォルダに出力)
+    python network_main.py --survey johnsmith
 
     # 定義済みの調査セットの確認
     python survey_config.py
@@ -48,6 +52,7 @@ surveys.py
                     検出するための確認用です
     non_examples  : patternに一致しないはずの名前の例(省略可)。同上
     csv           : 記録先のCSVファイル名(省略可)。省略すると accounts_調査セット名.csv
+    output_dir    : グラフの出力先フォルダ(省略可)。省略すると output_調査セット名
 
     ※ search_prefix・search_queries・seeds のいずれも指定しない場合、最初の収集で、
       探索の起点がなく、アカウントを1件も見つけられません
@@ -55,7 +60,7 @@ surveys.py
 """
 
 # 引数なしで実行したときに使う調査セット
-# (従来どおり: accounts.csv に記録します)
+# (従来どおり: accounts.csv に記録し、output フォルダにグラフを出力します)
 DEFAULT_SURVEY = "amanda"
 
 SURVEYS = {

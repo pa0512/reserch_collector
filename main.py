@@ -8,6 +8,9 @@ main.py
     python main.py --prefix 英字 --seed アカウント名   # 最初に調べるアカウントも指定
     python main.py --list-surveys        # 定義済みの調査セットを一覧表示
     python main.py --max-accounts 200    # 1回の実行で調べる新規アカウント数の上限(既定: 10)
+    python main.py --from-csv inputs/senpai.csv --column 列名
+                                         # アカウント名の一覧(CSV)の名前だけを調べる(accounts_senpai.csv に記録)。
+                                         # フォロー欄や検索から候補を増やさない。再実行すると、続きから調べる
 
     調査セット(surveys.py)ごとに、名前の判定パターン・検索の文字列・記録先のCSVが
     分かれる。別の調査セットを指定すると、別のCSV(accounts_名前.csv)に記録される。
@@ -196,14 +199,24 @@ def main() -> None:
         print(f"調査済みアカウント: {len(already_processed)} 件({ACCOUNTS_CSV}から読み込み)")
 
     # 0. 調査セットの seeds(最初に調べるアカウント)を、最優先の候補にする
-    initial_seeds = [name for name in survey.seeds if name not in already_processed]
-    if initial_seeds:
-        print(f"調査セットの seeds から {len(initial_seeds)} 件を最優先の候補にします。")
+    if survey.fixed_list:
+        # 一覧(--from-csv)の場合: 一覧の名前だけが対象。調査済みかどうかは、
+        # 大文字・小文字を区別せずに判定する(Xのアカウント名は区別しないため)
+        processed_lower = {name.lower() for name in already_processed}
+        initial_seeds = [name for name in survey.seeds if name.lower() not in processed_lower]
+        print(f"一覧のアカウント名 {len(survey.seeds)} 件のうち、"
+              f"調査済み {len(survey.seeds) - len(initial_seeds)} 件 / 未調査 {len(initial_seeds)} 件です。")
+    else:
+        initial_seeds = [name for name in survey.seeds if name not in already_processed]
+        if initial_seeds:
+            print(f"調査セットの seeds から {len(initial_seeds)} 件を最優先の候補にします。")
 
     # 1. 次に、既に収集済みのフォロー/フォロワー欄から新規候補を探す
-    #    (追加のアクセスが不要で、検索より効率的)
-    relation_candidates = extract_candidates_from_existing_relations(existing_rows, survey.pattern)
-    relation_candidates -= already_processed | set(initial_seeds)
+    #    (追加のアクセスが不要で、検索より効率的)。一覧(--from-csv)の場合は、行わない
+    relation_candidates = set()
+    if not survey.fixed_list:
+        relation_candidates = extract_candidates_from_existing_relations(existing_rows, survey.pattern)
+        relation_candidates -= already_processed | set(initial_seeds)
     if relation_candidates:
         print(f"既存のフォロー/フォロワー欄から新規候補 {len(relation_candidates)} 件を検出しました。")
 
@@ -213,7 +226,8 @@ def main() -> None:
     #    関連して現れる他のアカウントを探す。
     #    (Xで特定のアカウント名を検索すると、類似・関連するアカウントが
     #     結果に現れることがある。これは以前手動で行っていた発見方法に相当する)
-    if len(new_candidates) < MAX_ACCOUNTS and already_processed:
+    #    一覧(--from-csv)の場合は、行わない
+    if len(new_candidates) < MAX_ACCOUNTS and already_processed and not survey.fixed_list:
         remaining = MAX_ACCOUNTS - len(new_candidates)
         already_selected = already_processed | set(new_candidates)
 
@@ -269,7 +283,9 @@ def main() -> None:
                 already_selected.add(c)
 
     if not new_candidates:
-        if not existing_rows and not survey.seeds and not survey.search_queries:
+        if survey.fixed_list:
+            print(f"一覧のアカウントは、すべて調査済みです({ACCOUNTS_CSV})。")
+        elif not existing_rows and not survey.seeds and not survey.search_queries:
             print(
                 f"調査セット '{survey.name}' には、探索の起点がありません。\n"
                 f"surveys.py の '{survey.name}' に、search_prefix(検索の起点)か、"

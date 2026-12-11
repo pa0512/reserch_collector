@@ -2,11 +2,15 @@
 survey_config.py
 
 「調査セット」(surveys.py に定義)を読み込み、検証するモジュール。
-収集(main.py など)から使う。
+収集(main.py など)とネットワーク分析(network_main.py)の両方から使う。
 標準ライブラリだけを使うため、ブラウザ用ライブラリがない環境でも読み込める。
 
 単独で実行すると、定義済みの調査セットの一覧と、設定の検証結果を表示する:
     python survey_config.py
+
+アカウント名の一覧(CSV)から、調査セットを作ることもできる(--from-csv。build_list_survey):
+    python main.py --from-csv inputs/senpai.csv --column 列名
+    -> 一覧の名前だけを調べ、accounts_senpai.csv に記録する(グラフは output_senpai/)
 """
 
 import csv
@@ -33,6 +37,22 @@ _PREFIX_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 MIN_PREFIX_LENGTH = 3    # 短すぎると、無関係なアカウントが大量に該当してしまう
 MAX_PREFIX_LENGTH = 14   # Xのアカウント名は15文字まで。末尾に、数字が最低1桁必要
 
+# --from-csv(アカウント名の一覧)で使う設定
+LIST_INPUT_DIR = Path("inputs")                    # GUIが一覧のCSVを探すフォルダ(コマンドでは、どこのCSVでも指定できる)
+LIST_PATTERN_TEXT = r"^[A-Za-z0-9_]{1,15}$"        # Xのアカウント名として使える形(英数字と_、15文字まで)
+_SCREEN_NAME_PATTERN = re.compile(LIST_PATTERN_TEXT)
+# https://x.com/名前 や twitter.com/名前 の形のURLから、名前の部分を取り出す
+_PROFILE_URL_PATTERN = re.compile(
+    r"^(?:https?://)?(?:www\.|mobile\.)?(?:x|twitter)\.com/([^/?#\s]+)", re.IGNORECASE
+)
+# 一覧のCSVの文字コード。Excelで保存したCSV(Shift_JIS系)も読めるようにする
+_LIST_ENCODINGS = ("utf-8-sig", "cp932")
+
+try:
+    csv.field_size_limit(2 ** 31 - 1)    # 記録のCSVは、フォロー一覧を1セルに入れるため、長いセルがある
+except OverflowError:
+    pass
+
 
 class SurveyError(Exception):
     """調査セットの設定に誤りがある。メッセージには、直し方を含める。"""
@@ -47,7 +67,15 @@ class Survey:
     search_queries: tuple      # Xの検索に使う文字列(空の場合、検索による探索は行わない)
     seeds: tuple               # 最初に調べるアカウント名
     csv_path: Path             # 収集結果の記録先
+    output_dir: Path           # ネットワークグラフの出力先
     note: str = ""             # 実行時の表示用の補足(--prefix から自動で作った場合など)
+    # --from-csv で作った場合だけ使う。fixed_list のときは、seeds(=一覧の名前)だけを調べ、
+    # フォロー欄やXの検索から、候補を増やさない
+    fixed_list: bool = False
+    source_csv: Path | None = None    # 一覧のCSV
+    source_column: str = ""           # アカウント名を読む列
+    invalid_names: tuple = ()         # アカウント名として使えないため、飛ばす値
+    duplicate_count: int = 0          # 一覧の中で重複していたため、飛ばした件数
 
     def matches(self, screen_name: str) -> bool:
         """screen_name が、この調査セットの対象かどうか"""
@@ -65,13 +93,13 @@ def _spec_of(name: str) -> dict:
     return surveys.SURVEYS[name]
 
 
-def _resolve_csv_path(name: str, spec: dict) -> Path:
-    """記録先のCSVを決める。省略時は、調査セット名から決まる"""
+def _resolve_paths(name: str, spec: dict):
+    """記録先のCSVと出力先フォルダを決める。省略時は、調査セット名から決まる"""
     if name == surveys.DEFAULT_SURVEY:
-        default_csv = "accounts.csv"                              # 従来どおり
+        default_csv, default_out = "accounts.csv", "output"      # 従来どおり
     else:
-        default_csv = f"accounts_{name}.csv"
-    return Path(spec.get("csv", default_csv))
+        default_csv, default_out = f"accounts_{name}.csv", f"output_{name}"
+    return Path(spec.get("csv", default_csv)), Path(spec.get("output_dir", default_out))
 
 
 def load_survey(name: str) -> Survey:
@@ -134,16 +162,22 @@ def load_survey(name: str) -> Survey:
         queries = ()
 
     # ── 記録先 ──
-    csv_path = _resolve_csv_path(name, spec)
+    csv_path, output_dir = _resolve_paths(name, spec)
 
-    # 別の調査セットと同じCSVを指していると、データが混ざってしまう
+    # 別の調査セットと同じCSV・出力先を指していると、データが混ざってしまう
     for other_name, other_spec in surveys.SURVEYS.items():
         if other_name == name:
             continue
-        if _resolve_csv_path(other_name, other_spec) == csv_path:
+        other_csv, other_out = _resolve_paths(other_name, other_spec)
+        if other_csv == csv_path:
             raise SurveyError(
                 f"調査セット '{name}' と '{other_name}' が、同じCSV({csv_path})を使う設定になっています。"
                 f"データが混ざらないよう、どちらかの csv を変えてください。"
+            )
+        if other_out == output_dir:
+            raise SurveyError(
+                f"調査セット '{name}' と '{other_name}' が、同じ出力先({output_dir})を使う設定になっています。"
+                f"グラフが上書きされないよう、どちらかの output_dir を変えてください。"
             )
 
     return Survey(
@@ -154,6 +188,180 @@ def load_survey(name: str) -> Survey:
         search_queries=queries,
         seeds=seeds,
         csv_path=csv_path,
+        output_dir=output_dir,
+    )
+
+
+# ══════════════════════════════════════════════════════════════════
+# アカウント名の一覧(CSV)から作る調査セット(--from-csv)
+# ══════════════════════════════════════════════════════════════════
+
+def read_list_csv(path: Path):
+    """
+    一覧のCSVを読み、(列名のリスト, 行のリスト(dict)) を返す。1行目を見出しとして扱う。
+    UTF-8(BOMの有無を問わない)と、Excelで保存したShift_JIS系(cp932)を読める。
+    """
+    path = Path(path)
+    if not path.is_file():
+        raise SurveyError(f"一覧のCSV {path} が見つかりません。")
+    if path.suffix.lower() != ".csv":
+        raise SurveyError(f"一覧のファイル {path} は、CSV(拡張子 .csv)にしてください。")
+    last_error = None
+    for encoding in _LIST_ENCODINGS:
+        try:
+            with open(path, "r", newline="", encoding=encoding) as f:
+                reader = csv.DictReader(f)
+                rows = list(reader)
+                columns = [c for c in (reader.fieldnames or []) if c is not None]
+            break
+        except UnicodeDecodeError as e:
+            last_error = e
+        except csv.Error as e:
+            raise SurveyError(f"一覧のCSV {path} を読めません: {e}")
+    else:
+        raise SurveyError(f"一覧のCSV {path} の文字コードを読めません(UTF-8 か Shift_JIS で保存してください): {last_error}")
+    if not columns:
+        raise SurveyError(f"一覧のCSV {path} に、見出しの行(1行目の列名)がありません。")
+    return columns, rows
+
+
+def normalize_screen_name(value) -> str:
+    """
+    一覧のセルの値を、アカウント名の形にそろえる。
+    前後の空白、先頭の@を除き、https://x.com/名前 などのURLからは名前の部分を取り出す。
+    """
+    text = str(value or "").strip()
+    m = _PROFILE_URL_PATTERN.match(text)
+    if m:
+        text = m.group(1)
+    return text.lstrip("@").strip()
+
+
+def is_valid_screen_name(name: str) -> bool:
+    return bool(_SCREEN_NAME_PATTERN.match(name))
+
+
+def _format_columns(columns) -> str:
+    return "、".join(f"'{c}'" for c in columns) or "(なし)"
+
+
+def list_names_from_rows(columns, rows, column: str):
+    """
+    指定した列から、アカウント名を取り出す。
+    返り値: (アカウント名のtuple(一覧の順), 使えない値のtuple, 重複して飛ばした件数)
+    重複は、大文字・小文字を区別せずに判定する(Xのアカウント名は区別しないため)。
+    """
+    if not column:
+        raise SurveyError(
+            "アカウント名を読む列を、--column で指定してください。\n"
+            f"  このCSVの列: {_format_columns(columns)}"
+        )
+    if column not in columns:
+        raise SurveyError(
+            f"列 '{column}' が、一覧のCSVにありません(大文字・小文字、空白も区別します)。\n"
+            f"  このCSVの列: {_format_columns(columns)}"
+        )
+    names, invalid, seen = [], [], set()
+    duplicates = 0
+    for row in rows:
+        raw = row.get(column)
+        name = normalize_screen_name(raw)
+        if not name:
+            continue                          # 空のセルは、数えずに飛ばす
+        if not is_valid_screen_name(name):
+            invalid.append(str(raw).strip())
+            continue
+        key = name.lower()
+        if key in seen:
+            duplicates += 1
+            continue
+        seen.add(key)
+        names.append(name)
+    return tuple(names), tuple(invalid), duplicates
+
+
+def _same_path(a: Path, b: Path) -> bool:
+    """同じファイルを指すか(Windowsでは大文字・小文字を区別しないため、小文字にして比べる)"""
+    return str(Path(a).resolve()).lower() == str(Path(b).resolve()).lower()
+
+
+def build_list_survey(csv_file, column: str) -> Survey:
+    """
+    アカウント名の一覧(CSV)から、調査セットを作る。surveys.py への記載は不要。
+
+    - 調べる対象: 一覧の名前だけ(フォロー欄やXの検索から、候補を増やさない)
+    - 記録先    : accounts_<一覧のファイル名>.csv / 出力先: output_<一覧のファイル名>
+      (例: inputs/senpai.csv -> accounts_senpai.csv / output_senpai)
+    """
+    source = Path(csv_file)
+    stem = source.stem
+    if not _NAME_PATTERN.match(stem):
+        raise SurveyError(
+            f"一覧のファイル名 '{source.name}' に使えない文字が含まれています。"
+            f"記録先のファイル名(accounts_{stem}.csv)になるため、"
+            f"半角の英数字・アンダースコア・ハイフンだけの名前に変えてください(例: senpai.csv)。"
+        )
+    columns, rows = read_list_csv(source)
+    names, invalid, duplicates = list_names_from_rows(columns, rows, column)
+    if not names:
+        raise SurveyError(
+            f"一覧のCSV {source} の列 '{column}' に、アカウント名として使える値が1件もありません"
+            f"(使えない値 {len(invalid)} 件)。"
+        )
+
+    csv_path, output_dir = Path(f"accounts_{stem}.csv"), Path(f"output_{stem}")
+    if _same_path(source, csv_path):
+        raise SurveyError(
+            f"一覧のCSVと記録先が、同じファイル({csv_path})になってしまいます。一覧のファイル名を変えてください。"
+        )
+    for other_name, other_spec in surveys.SURVEYS.items():
+        other_csv, other_out = _resolve_paths(other_name, other_spec)
+        if _same_path(other_csv, csv_path) or _same_path(other_out, output_dir):
+            raise SurveyError(
+                f"一覧 {source.name} の記録先({csv_path} / {output_dir})が、"
+                f"調査セット '{other_name}' と重なっています。一覧のファイル名を変えてください。"
+            )
+
+    # 記録先がすでにあり、一覧にない名前の記録が入っている場合は、別の調査(--prefix など)の
+    # 記録と重なっている可能性があるので、混ぜずに止める
+    if csv_path.exists():
+        listed = {n.lower() for n in names}
+        try:
+            with open(csv_path, "r", newline="", encoding="utf-8-sig") as f:
+                recorded = [r.get("screen_name", "") for r in csv.DictReader(f)]
+        except (OSError, csv.Error, UnicodeDecodeError) as e:
+            raise SurveyError(f"記録先 {csv_path} を読めません: {e}")
+        foreign = [n for n in recorded if n and n.lower() not in listed]
+        if foreign:
+            sample = ", ".join(foreign[:5]) + (" など" if len(foreign) > 5 else "")
+            raise SurveyError(
+                f"記録先 {csv_path} に、一覧 {source.name} にない名前の記録が {len(foreign)} 件あります({sample})。\n"
+                f"  別の調査の記録と重なっている可能性があるため、止めました。\n"
+                f"  別の調査の場合は、一覧のファイル名を変えてください。"
+                f"一覧から名前を消した場合は、その名前を一覧に戻すか、記録先のファイル名を変えて退避してください。"
+            )
+
+    skipped = []
+    if invalid:
+        skipped.append(f"使えない値 {len(invalid)} 件")
+    if duplicates:
+        skipped.append(f"重複 {duplicates} 件")
+    return Survey(
+        name=stem,
+        description=f"一覧 {source.name} の列 '{column}' のアカウント {len(names)} 件",
+        pattern_text=LIST_PATTERN_TEXT,
+        pattern=_SCREEN_NAME_PATTERN,
+        search_queries=(),
+        seeds=names,
+        csv_path=csv_path,
+        output_dir=output_dir,
+        note=(f"--from-csv {source} --column {column}: 一覧のアカウント名 {len(names)} 件だけを調べます"
+              + (f"({'、'.join(skipped)}は飛ばします)" if skipped else "")),
+        fixed_list=True,
+        source_csv=source,
+        source_column=column,
+        invalid_names=invalid,
+        duplicate_count=duplicates,
     )
 
 
@@ -172,6 +380,15 @@ def add_survey_arguments(parser) -> None:
         "--prefix", default=None, metavar="英字",
         help="調べるアカウント名の英字部分(例: StephanieL)。surveys.py に書かずに、"
              "『英字+数字』の名前を調べる。記録先は accounts_英字(小文字).csv に自動で決まる",
+    )
+    group.add_argument(
+        "--from-csv", default=None, metavar="CSVファイル",
+        help="アカウント名の一覧(CSV)を読み、その名前だけを調べる(フォロー欄や検索から候補を増やさない)。"
+             "--column で列を指定する。記録先は accounts_ファイル名.csv に自動で決まる",
+    )
+    parser.add_argument(
+        "--column", default=None, metavar="列名",
+        help="--from-csv と一緒に使う。アカウント名が書かれた列の名前(1行目の見出し)",
     )
     parser.add_argument(
         "--seed", action="append", default=None, metavar="アカウント名",
@@ -210,10 +427,11 @@ def print_survey_list() -> None:
         print(f"    説明      : {s.description or '(なし)'}")
         print(f"    パターン  : {s.pattern_text}")
         print(f"    記録先CSV : {s.csv_path}  ({recorded})")
+        print(f"    出力先    : {s.output_dir}")
         print(f"    検索の起点: 検索 {len(s.search_queries)}件 / seeds {len(s.seeds)}件")
 
     # surveys.py に無い記録(--prefix で作られたもの)も、見つかれば表示する
-    defined_csvs = {str(_resolve_csv_path(n, spec)) for n, spec in surveys.SURVEYS.items()}
+    defined_csvs = {str(_resolve_paths(n, spec)[0]) for n, spec in surveys.SURVEYS.items()}
     extra = sorted(p for p in Path(".").glob("accounts_*.csv") if str(p) not in defined_csvs)
     if extra:
         print("\n  ■ --prefix で作られた記録(英字部分の大文字・小文字は区別されません)")
@@ -257,7 +475,7 @@ def build_prefix_survey(prefix: str, seeds=()) -> Survey:
 
     - パターン    : prefix の後ろに数字が続く名前(大文字・小文字は区別しない。Xのアカウント名は区別しないため)
     - 検索の文字列: prefix + 1〜9
-    - 記録先      : accounts_<prefix(小文字)>.csv
+    - 記録先      : accounts_<prefix(小文字)>.csv / 出力先: output_<prefix(小文字)>
     同じ英字の調査セットが surveys.py に定義済みなら、新しく作らず、そちらを使う
     (同じアカウント群のデータが、2つのCSVに分かれないようにするため)。
     """
@@ -290,11 +508,12 @@ def build_prefix_survey(prefix: str, seeds=()) -> Survey:
         if not pattern.match(seed):
             raise SurveyError(f"--seed '{seed}' が、--prefix '{prefix}' + 数字 の形になっていません。")
 
-    csv_path = Path(f"accounts_{name}.csv")
+    csv_path, output_dir = Path(f"accounts_{name}.csv"), Path(f"output_{name}")
     for other_name, other_spec in surveys.SURVEYS.items():
-        if _resolve_csv_path(other_name, other_spec) == csv_path:
+        other_csv, other_out = _resolve_paths(other_name, other_spec)
+        if other_csv == csv_path or other_out == output_dir:
             raise SurveyError(
-                f"--prefix '{prefix}' の記録先({csv_path})が、"
+                f"--prefix '{prefix}' の記録先({csv_path} / {output_dir})が、"
                 f"調査セット '{other_name}' と重なっています。別の --prefix を指定してください。"
             )
 
@@ -306,6 +525,7 @@ def build_prefix_survey(prefix: str, seeds=()) -> Survey:
         search_queries=tuple(f"{prefix}{d}" for d in _QUERY_SUFFIXES),
         seeds=seeds,
         csv_path=csv_path,
+        output_dir=output_dir,
         note=f"--prefix {prefix} から、調査セットを自動で作りました(surveys.py への記載は不要です)",
     )
 
@@ -327,8 +547,16 @@ def resolve_survey(args) -> Survey:
               "(--survey の場合は、surveys.py の seeds に書きます)")
         sys.exit(CONFIG_ERROR_EXIT_CODE)
 
+    from_csv = getattr(args, "from_csv", None)
+    column = getattr(args, "column", None)
+    if column and not from_csv:
+        print("[調査セットの設定エラー] --column は、--from-csv と一緒に指定してください。")
+        sys.exit(CONFIG_ERROR_EXIT_CODE)
+
     name = args.survey or surveys.DEFAULT_SURVEY
     try:
+        if from_csv:
+            return build_list_survey(from_csv, column or "")
         if prefix:
             return build_prefix_survey(prefix, seeds)
         return load_survey(name)
@@ -341,10 +569,14 @@ def describe(survey: Survey) -> str:
     """実行の最初に表示する、調査セットの要約(どの設定で動いているかを明示するため)"""
     text = (
         f"調査セット: {survey.name}  /  パターン: {survey.pattern_text}\n"
-        f"記録先CSV: {survey.csv_path}"
+        f"記録先CSV: {survey.csv_path}  /  グラフ出力先: {survey.output_dir}"
     )
     if survey.note:
         text += f"\n({survey.note})"
+    if survey.invalid_names:
+        shown = ", ".join(repr(v) for v in survey.invalid_names[:10])
+        more = f" ほか {len(survey.invalid_names) - 10} 件" if len(survey.invalid_names) > 10 else ""
+        text += f"\nアカウント名として使えないため、飛ばす値: {shown}{more}"
     return text
 
 
