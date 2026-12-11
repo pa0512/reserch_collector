@@ -6,6 +6,7 @@
 #   docker compose build                                  箱を作る(最初に1回)
 #   docker compose run --rm app check                    環境の確認
 #   docker compose run --rm app collect --max-accounts 3 収集(3件だけ試す)
+#   docker compose up gui                                 ブラウザの操作画面(http://localhost:8765/)
 services:
   app:
     image: x-research:latest
@@ -28,3 +29,24 @@ services:
       - TZ=Asia/Tokyo
       # ヘッドレスで実行したい場合は、次の行の先頭の # を外す
       # - X_SCRAPER_HEADLESS=1
+
+  # ブラウザの操作画面。 docker compose up gui で起動し、http://localhost:8765/ を開く。
+  # 止めるときは Ctrl+C(実行中の収集も、あわせて止まる)。
+  gui:
+    image: x-research:latest
+    build: .
+    command: ["gui"]
+    volumes:
+      - .:/app
+    shm_size: "1gb"
+    init: true
+    environment:
+      - TZ=Asia/Tokyo
+      # 箱の中では、すべてのアドレスで待ち受ける。外からの接続は、下の ports で、
+      # 「このパソコン(127.0.0.1)だけ」に絞っているため、パスワードなしで起動を許可する。
+      - X_GUI_ALLOW_OPEN=1
+      # 研究室のサーバーなど、他のパソコンからも使う場合は、ports の 127.0.0.1: を外し、
+      # 次の行の先頭の # を外して、パスワードを設定する(X_GUI_ALLOW_OPEN は不要になる)。
+      # - X_GUI_PASSWORD=長いパスワード
+    ports:
+      - "127.0.0.1:8765:8765"
