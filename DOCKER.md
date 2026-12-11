@@ -1,12 +1,7 @@
 # Docker Desktop で動かす手順
 
-このシステムを、**Docker Desktop**(WindowsやMacのパソコン上のDocker)で動かすための手引きです。
+この**収集・ネットワーク分析システム**(機能の説明は [README.md](README.md))を、**Docker Desktop**(WindowsやMacのパソコン上のDocker)で動かすための手引きです。
 Dockerを使ったことがない前提で、用語から説明します。
-
-> **この手順は、実際にDockerでビルドして確認したものではありません**(作成した環境にDockerがなかったため)。
-> 箱の中で動く部分(起動スクリプト・ブラウザ)は、Dockerの外で再現して確認しましたが、
-> `docker compose build` などは、初めて実行するのが、あなたのパソコンになります。
-> エラーが出たら、表示された内容を、そのまま教えてください。
 
 ---
 
@@ -71,7 +66,7 @@ docker compose version
 このシステムのフォルダ(`Dockerfile` と `compose.yaml` があるフォルダ)を、PowerShellで開きます。
 
 ```powershell
-cd C:\work\senior_thesis      # ← 自分のフォルダに読み替える
+cd C:\work\research_collector # ← 自分のフォルダに読み替える
 dir                            # Dockerfile, compose.yaml, main.py などが見えること
 ```
 
@@ -79,16 +74,13 @@ dir                            # Dockerfile, compose.yaml, main.py などが見�
 
 ### 2-4. ログイン状態のファイル
 
-`auth_state.json` を、このフォルダに置きます(これまでと同じ手順で作成したもの)。
+`auth_state.json` を、このフォルダに置きます(`login.py` か `cookie_convert.py` で、お手元のパソコンで作成したもの。README.md を参照)。
 **ログイン済みのセッションそのものなので、他人に渡さないでください。**
 (`.dockerignore` に入れてあるため、イメージには入りません。)
 
 ---
 
 ## 3. 箱(イメージ)を作る — 最初に1回
-
-> **このバージョン(グラフ作成を除いた版)に更新した場合は、もう一度、作り直してください**
-> (入れるパッケージと、起動スクリプトが変わったため)。2回目以降で、パッケージが減る分、前より軽くなります。
 
 ```powershell
 docker compose build
@@ -99,7 +91,12 @@ docker compose build
 - 最後に `Image x-research:latest Built` のように出れば、完了です
 - **2回目以降は、変更した部分だけなので、すぐ終わります**
 
-`requirements-docker.txt` や `Dockerfile` を変更した場合だけ、もう一度、実行します。
+`requirements-docker.txt`、`Dockerfile`、`docker-entrypoint.sh` を変更した場合だけ、もう一度、実行します。
+
+> **2026-12-10以前に作った箱は、作り直してください。** `requirements-docker.txt` にネットワーク分析のパッケージ
+> (networkx / pandas / matplotlib / pyvis / scipy)を加え、`docker-entrypoint.sh` に `graph` コマンドを加えたためです。
+> 作り直さないと、グラフの生成で `No module named 'pandas'` などのエラーになり、`graph` コマンドも使えません。
+> (その他の `.py` ファイルは、お手元のフォルダが、そのまま箱の中で使われるので、作り直さなくても反映されます。)
 
 ---
 
@@ -150,22 +147,9 @@ docker compose run --rm app surveys
 docker compose run --rm app collect --prefix StephanieL --max-accounts 3
 ```
 
-自動で決まるもの(英字が `StephanieL` の場合):
-
-| 項目 | 内容 |
-|---|---|
-| 対象の名前 | `StephanieL` の後ろに数字が続くもの(`StephanieL55648` など)。**大文字・小文字は区別しません**(Xのアカウント名が区別しないため) |
-| 検索の文字列 | `StephanieL1` 〜 `StephanieL9` |
-| 記録先 | `accounts_stephaniel.csv`(英字は小文字になる) |
-
-- 同じ英字で、もう一度実行すると、**前回の続きから**進みます
-- 最初に調べるアカウントを指定する場合: `--seed StephanieL55648`(複数回指定できます)
-- 英字は、**3〜14文字**の、英字で始まる英数字です(短いと、無関係なアカウントが大量に該当するため)
-- `surveys.py` に定義済みの英字(例: `--prefix AmandaGarc`)を指定すると、**新しいCSVを作らず、その調査セット(`accounts.csv`)を使います**
-- `--survey` とは、同時に指定できません
-- これまでに `--prefix` で作った記録は、`docker compose run --rm app surveys` で一覧できます
-
-複雑なパターン(複数の検索文字列など)が必要な場合だけ、`surveys.py` に調査セットを定義します。
+記録先は `accounts_stephaniel.csv`(英字は小文字)になります。
+対象の名前の決まり方、`--seed`、英字の文字数の条件などの詳細は、**README.md の「英字だけで指定する(`--prefix`)」**を参照してください。
+これまでに記録した調査セットは、`docker compose run --rm app surveys` で一覧できます。
 
 ### 4-3. 少数で試す(まず3件)
 
@@ -195,6 +179,59 @@ docker logs -f collect        # 経過を見る(Ctrl+C で、見るのをやめ�
 docker stop collect           # 止める
 docker rm collect             # 止めた後、箱を片付ける(同じ名前で、もう一度動かす前に必要)
 ```
+
+### 4-5b. ブラウザの画面で操作する(GUI)
+
+コマンドの代わりに、ブラウザの画面で、開始・停止・進捗の確認・結果の表示ができます(画面の機能は README.md を参照)。
+
+```powershell
+docker compose up gui
+```
+
+1. 「`収集システムの操作画面を起動しました`」と表示されたら、ブラウザで **http://localhost:8765/** を開く
+2. 画面の「1. ログイン状態」で、`auth_state.json` の登録状況を確認する(フォルダに置いてあれば、「登録済み」と表示されます)
+3. 「2. 収集」で、英字などを指定して、開始する
+4. 終わるときは、PowerShellで **`Ctrl + C`**(実行中の収集も、あわせて止まります)
+
+- 画面は、**このパソコンからだけ**開けます(`compose.yaml` で、`127.0.0.1` に限定しています)
+- 画面を閉じても、収集は続きます。PowerShellの窓を閉じる(`Ctrl + C` を含む)と、収集も止まります
+- 窓を閉じても動かし続けたい場合は、`docker compose up -d gui`(バックグラウンド)で起動し、止めるときは `docker compose down` を使います。経過は、画面か、`docker compose logs -f gui` で確認できます
+- ポートを変えたい場合は、`compose.yaml` の `ports:` の `8765:8765` の、左側の数字を変えます
+- **他のパソコンから使う場合**は、`compose.yaml` の `ports:` の `127.0.0.1:` を外し、`X_GUI_PASSWORD` の行の `#` を外して、パスワードを設定してください(通信は暗号化されません。信頼できる研究室内のネットワークだけで使ってください)
+- 画面から、`auth_state.json` を登録・更新することもできます(フォルダ上のファイルが、更新されます)
+- コード(`gui_server.py` など)を更新した場合は、`docker compose build` のあと、起動し直してください
+
+> `docker compose up gui` と、`docker compose run --rm app collect ...` を、**同じ調査セットに対して同時に動かさないでください**(同じCSVに書き込むため。画面は、コマンド側の収集が動いていることを検知できない場合があります)。
+
+### 4-5c. CSVの一覧に書かれたアカウントだけを調べる
+
+調べたいアカウント名が決まっている場合は、CSVの一覧を渡して、その名前だけを調べられます(探索はしません)。
+
+1. 一覧のCSVを、お手元のフォルダの **`inputs`** フォルダに置きます(無ければ作ります。GUIを起動すると、自動で作られます)。ファイル名は、半角の英数字・`_`・`-` だけにします(例: `senpai.csv`)
+2. 収集します。`--column` には、アカウント名が書かれた列の名前(1行目の見出し)を指定します
+
+```powershell
+docker compose run --rm app collect --from-csv inputs/senpai.csv --column 列名 --max-accounts 500
+```
+
+- 記録先は `accounts_senpai.csv` です。もう一度実行すると、続きから調べます
+- `--column` を省略すると、列名の一覧を表示して止まります
+- GUIでは、「2. 収集」で「CSVのアカウント一覧を使う」を選び、ファイルと列を選びます
+- 読める書き方や注意点は、**README.md の「CSVの一覧から調べる(`--from-csv`)」**を参照してください
+
+### 4-5d. ネットワークグラフを作る
+
+```powershell
+docker compose run --rm app graph --survey 名前                        # 分析とすべての図
+docker compose run --rm app graph --survey 名前 --thesis-figure-only   # 論文用の図だけ(短時間)
+docker compose run --rm app graph --from-csv inputs/senpai.csv --column 列名   # CSVの一覧で収集した記録から
+```
+
+- 出力は、お手元のフォルダの `output/`(`--survey 名前` なら `output_名前/`)にできます
+- 論文用の図(`network_graph_thesis.pdf`)を作ると、実線と破線の本数が表示されます(図のキャプションに書く)
+- 「分析とすべての図」は、HTML版の配置の計算に時間がかかります(931アカウントで10分以上)
+- GUIの「4. ネットワークグラフ」からも、同じことができます
+- 収集が動いている調査セットに対しては、実行しないでください(CSVを書き換えている途中を読むため)
 
 ### 4-6. 箱の中を直接見たいとき
 
@@ -233,6 +270,7 @@ Docker Desktop の画面でも、状態の確認と停止ができます。
 | `auth_state.json` の権限が `0o777` と表示される | Docker Desktop(Windows/Mac)では、常にその表示になる。異常ではない(4-1b を参照) |
 | `auth_state.json が見つかりません` | ファイルが、このフォルダにない。置いてから、もう一度実行する |
 | `bad interpreter` や `^M` という表示 | 改行コードの問題。Dockerfileの手順で、自動で直しているはず。出た場合は、教えてください |
+| グラフの生成で `No module named 'pandas'` などが出る / `graph` コマンドが無い | 箱が古い。`docker compose build` で作り直す(「3.」を参照) |
 | ログの時刻が、日本時間と合わない | `compose.yaml` の `TZ` を確認する |
 | ファイルを保存する場所で `Permission denied` | フォルダ共有の権限の問題。フォルダを、`C:\work` など、ユーザーのフォルダ以外に移して、試す |
 
@@ -268,7 +306,7 @@ docker compose build --no-cache    # イメージを、最初から作り直す(
 | 2 | `ENV ...` | 日本語のログの文字化け防止、ログの即時表示、日本時間、ブラウザの置き場所 |
 | 3 | `apt-get install xvfb xauth tzdata` | 仮想ディスプレイ(画面のない箱で、画面ありのブラウザを動かすため)と、時刻データ |
 | 4 | `pip install -r requirements-docker.txt` + `playwright install --with-deps chromium` | パッケージ(版を固定)と、ブラウザ本体・必要なシステムのライブラリ |
-| 5 | `COPY docker-entrypoint.sh` + 改行コードの修正 + 実行権限 | `collect` や `check` などの短いコマンドで動かすための、起動スクリプト |
+| 5 | `COPY docker-entrypoint.sh` + 改行コードの修正 + 実行権限 | `collect`・`graph`・`check` などの短いコマンドで動かすための、起動スクリプト |
 | 6 | `COPY . /app` | プログラム本体(`.dockerignore` で、秘密情報・データは除外) |
 | 7 | `ENTRYPOINT` / `CMD` | 起動したとき、`docker-entrypoint.sh` を実行する(何も指定しなければ、使い方を表示) |
 
