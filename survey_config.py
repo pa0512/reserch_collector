@@ -9,8 +9,8 @@ survey_config.py
     python survey_config.py
 
 アカウント名の一覧(CSV)から、調査セットを作ることもできる(--from-csv。build_list_survey):
-    python main.py --from-csv inputs/senpai.csv --column 列名
-    -> 一覧の名前だけを調べ、accounts_senpai.csv に記録する(グラフは output_senpai/)
+    python main.py --from-csv inputs/reserch.csv --column 列名
+    -> 一覧の名前だけを調べ、accounts_reserch.csv に記録する(グラフは output_reserch/)
 """
 
 import csv
@@ -291,7 +291,7 @@ def build_list_survey(csv_file, column: str) -> Survey:
 
     - 調べる対象: 一覧の名前だけ(フォロー欄やXの検索から、候補を増やさない)
     - 記録先    : accounts_<一覧のファイル名>.csv / 出力先: output_<一覧のファイル名>
-      (例: inputs/senpai.csv -> accounts_senpai.csv / output_senpai)
+      (例: inputs/reserch.csv -> accounts_reserch.csv / output_reserch)
     """
     source = Path(csv_file)
     stem = source.stem
@@ -299,7 +299,7 @@ def build_list_survey(csv_file, column: str) -> Survey:
         raise SurveyError(
             f"一覧のファイル名 '{source.name}' に使えない文字が含まれています。"
             f"記録先のファイル名(accounts_{stem}.csv)になるため、"
-            f"半角の英数字・アンダースコア・ハイフンだけの名前に変えてください(例: senpai.csv)。"
+            f"半角の英数字・アンダースコア・ハイフンだけの名前に変えてください(例: reserch.csv)。"
         )
     columns, rows = read_list_csv(source)
     names, invalid, duplicates = list_names_from_rows(columns, rows, column)

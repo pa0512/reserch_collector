@@ -207,14 +207,14 @@ docker compose up gui
 
 調べたいアカウント名が決まっている場合は、CSVの一覧を渡して、その名前だけを調べられます(探索はしません)。
 
-1. 一覧のCSVを、お手元のフォルダの **`inputs`** フォルダに置きます(無ければ作ります。GUIを起動すると、自動で作られます)。ファイル名は、半角の英数字・`_`・`-` だけにします(例: `senpai.csv`)
+1. 一覧のCSVを、お手元のフォルダの **`inputs`** フォルダに置きます(無ければ作ります。GUIを起動すると、自動で作られます)。ファイル名は、半角の英数字・`_`・`-` だけにします(例: `reserch.csv`)
 2. 収集します。`--column` には、アカウント名が書かれた列の名前(1行目の見出し)を指定します
 
 ```powershell
-docker compose run --rm app collect --from-csv inputs/senpai.csv --column 列名 --max-accounts 500
+docker compose run --rm app collect --from-csv inputs/reserch.csv --column 列名 --max-accounts 500
 ```
 
-- 記録先は `accounts_senpai.csv` です。もう一度実行すると、続きから調べます
+- 記録先は `accounts_reserch.csv` です。もう一度実行すると、続きから調べます
 - `--column` を省略すると、列名の一覧を表示して止まります
 - GUIでは、「2. 収集」で「CSVのアカウント一覧を使う」を選び、ファイルと列を選びます
 - 読める書き方や注意点は、**README.md の「CSVの一覧から調べる(`--from-csv`)」**を参照してください
@@ -224,7 +224,7 @@ docker compose run --rm app collect --from-csv inputs/senpai.csv --column 列名
 ```powershell
 docker compose run --rm app graph --survey 名前                        # 分析とすべての図
 docker compose run --rm app graph --survey 名前 --thesis-figure-only   # 論文用の図だけ(短時間)
-docker compose run --rm app graph --from-csv inputs/senpai.csv --column 列名   # CSVの一覧で収集した記録から
+docker compose run --rm app graph --from-csv inputs/reserch.csv --column 列名   # CSVの一覧で収集した記録から
 ```
 
 - 出力は、お手元のフォルダの `output/`(`--survey 名前` なら `output_名前/`)にできます

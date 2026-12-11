@@ -13,7 +13,7 @@ network_main.py
     python network_main.py                    # 既定の調査セット(accounts.csv -> output/)
     python network_main.py --survey 名前      # 指定した調査セット(accounts_名前.csv -> output_名前/)
     python network_main.py --prefix 英字      # --prefix で収集した記録から作る(accounts_英字(小文字).csv -> output_英字(小文字)/)
-    python network_main.py --from-csv inputs/senpai.csv --column 列名   # 一覧から収集した記録から作る(accounts_senpai.csv -> output_senpai/)
+    python network_main.py --from-csv inputs/reserch.csv --column 列名   # 一覧から収集した記録から作る(accounts_reserch.csv -> output_reserch/)
     python network_main.py --list-surveys     # 定義済みの調査セットを一覧表示
     python network_main.py --thesis-figure-only   # 論文用の図(network_graph_thesis.png/.pdf)だけを，短時間で作る
 

@@ -296,9 +296,9 @@ python main.py --prefix StephanieL --max-accounts 3
 調べたいアカウント名が決まっている場合は、CSVの一覧を渡して、**その名前だけ**を調べられます(探索はしません)。
 
 ```bash
-python main.py --from-csv inputs/senpai.csv --column 列名
-python run_with_watchdog.py --from-csv inputs/senpai.csv --column 列名 --max-accounts 500   # 自動再起動つき
-python network_main.py --from-csv inputs/senpai.csv --column 列名                          # グラフ
+python main.py --from-csv inputs/reserch.csv --column 列名
+python run_with_watchdog.py --from-csv inputs/reserch.csv --column 列名 --max-accounts 500   # 自動再起動つき
+python network_main.py --from-csv inputs/reserch.csv --column 列名                          # グラフ
 ```
 
 | 項目 | 内容 |
@@ -306,7 +306,7 @@ python network_main.py --from-csv inputs/senpai.csv --column 列名             
 | 一覧のCSV | 1行目が見出し(列名)のCSV。UTF-8(BOMの有無を問わない)か、Excelで保存したShift_JIS |
 | `--column` | アカウント名が書かれた列の名前(1行目の見出し)。省略すると、列名の一覧を表示して止まります |
 | 読める書き方 | `AmandaGarc1` / `@AmandaGarc1` / `https://x.com/AmandaGarc1` / `twitter.com/AmandaGarc1` |
-| 記録先 | `accounts_一覧のファイル名.csv`(例: `inputs/senpai.csv` → `accounts_senpai.csv`)。グラフは `output_senpai/` |
+| 記録先 | `accounts_一覧のファイル名.csv`(例: `inputs/reserch.csv` → `accounts_reserch.csv`)。グラフは `output_reserch/` |
 
 - 一覧のファイル名は、**半角の英数字・`_`・`-` だけ**にしてください(記録先のファイル名になるため。GUIで結果を表示するためにも必要です)
 - 重複した名前(大文字・小文字は区別しません)は、1回だけ調べます。アカウント名として使えない値(空白や記号を含む、16文字以上など)は、飛ばして、起動時に表示します

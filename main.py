@@ -8,8 +8,8 @@ main.py
     python main.py --prefix 英字 --seed アカウント名   # 最初に調べるアカウントも指定
     python main.py --list-surveys        # 定義済みの調査セットを一覧表示
     python main.py --max-accounts 200    # 1回の実行で調べる新規アカウント数の上限(既定: 10)
-    python main.py --from-csv inputs/senpai.csv --column 列名
-                                         # アカウント名の一覧(CSV)の名前だけを調べる(accounts_senpai.csv に記録)。
+    python main.py --from-csv inputs/reserch.csv --column 列名
+                                         # アカウント名の一覧(CSV)の名前だけを調べる(accounts_reserch.csv に記録)。
                                          # フォロー欄や検索から候補を増やさない。再実行すると、続きから調べる
 
     調査セット(surveys.py)ごとに、名前の判定パターン・検索の文字列・記録先のCSVが
